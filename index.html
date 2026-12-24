@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Lake ripples</title>
+<meta name="description" content="An interactive simulation of sand ripples forming under small waves. Change the waves, drop stones and watch the stripes draw themselves.">
+<meta property="og:title" content="Lake ripples">
+<meta property="og:description" content="An interactive simulation of sand ripples forming under small waves. Change the waves, drop stones and watch the stripes draw themselves.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23cdd3c4'/%3E%3Cg fill='none' stroke='%233d3d30' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M8 6q3 5 0 10t0 10M16 6q3 5 0 10t0 10M24 6q3 5 0 10t0 10'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#cdd3c4,#20231d);--ink:light-dark(#24261d,#e2e6d9);--soft:light-dark(#4b4f40,#b3b9a6);--line:light-dark(#a3aa97,#474c3f);--deep:light-dark(#3d3d30,#e2e6d9);--on:light-dark(#f3f5ec,#20231d);--leaf:light-dark(#8a2f26,#e08a78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 48px}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0;letter-spacing:-.02em}
+h2{font-size:18px;line-height:1.25;margin:0 0 6px}
+p{margin:0;max-width:66ch}
+button,select{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);background:none;border-radius:6px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true],button.go{background:var(--deep);color:var(--on);border-color:var(--deep)}
+:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 32px;margin-bottom:16px}
+header p{color:var(--soft)}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px 28px;align-items:start}
+.view{position:relative;border-radius:6px;overflow:hidden;background:#5d5a49;aspect-ratio:var(--ar,1.25)}
+.view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#gl{touch-action:none;cursor:crosshair}#over{pointer-events:none}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#fff;text-align:center}[hidden]{display:none!important}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.speed{align-items:center}.speed span{font-weight:500;margin-right:4px}@media(max-width:480px){.speed span{width:100%;margin-bottom:-4px}.speed button{flex:1 1 0;padding:0 4px;font-size:14px}}
+.hint{color:var(--soft);font-size:15px;margin-top:10px}button:disabled{opacity:.45;cursor:default}
+.side{display:grid;gap:14px}
+.side label{display:grid;grid-template-columns:1fr auto;font-weight:500;column-gap:8px}
+.side output{font-variant-numeric:tabular-nums;color:var(--soft);font-weight:400}
+.side input[type=range]{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--leaf);cursor:pointer}
+.side label:has(input:disabled){opacity:.5}.side .chk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.chk input{width:22px;height:22px;accent-color:var(--leaf);flex:none}
+.side select{width:100%;background:var(--bg);grid-column:1/-1;margin-top:4px;font-size:16px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:560px) and (max-width:860px){.side{grid-template-columns:1fr 1fr;gap:14px 28px}}
+</style>
+<header><h1>Lake ripples</h1><p>Waves slosh water back and forth over sand, and stripes appear by themselves.</p></header>
+<div class="app">
+<section aria-label="Simulation">
+<div class="view" id="view"><canvas id="gl" role="img" aria-label="Sandy lake bed seen from above, with ripples forming"></canvas><canvas id="over" aria-hidden="true"></canvas><div id="fail" hidden>This simulation needs WebGL 2, which this browser does not offer.</div></div>
+<div class="bar"><button class="go" id="restart">Flatten and restart</button><button id="waves">Stop the waves</button></div>
+<div class="bar speed" role="group" aria-labelledby="spl"><span id="spl">Speed</span><button data-speed="1" aria-pressed="true">Normal</button><button data-speed=".25" aria-pressed="false">1/4</button><button data-speed=".1" aria-pressed="false">1/10</button><button data-speed=".033" aria-pressed="false">1/30</button></div>
+<div class="bar" role="group" aria-label="What touching the bed does"><button data-tool="smooth" aria-pressed="true">Smooth sand</button><button data-tool="stone" aria-pressed="false">Drop stone</button><button data-tool="stir" aria-pressed="false">Stir silt</button><button id="clear">Clear stones</button></div>
+<p class="hint" id="hint" role="status">Drag across the bed to flatten the sand.</p>
+</section>
+<section class="side" aria-label="Settings">
+<label for="preset">Try a setting<select id="preset"><option value="photo">Like the photo</option><option value="long">Long, slow slosh</option><option value="fine">Close, small ripples</option><option value="cross">Crossed waves</option><option value="stand">Standing waves</option><option value="still">Too gentle to move sand</option><option value="storm">Storm, washed flat</option><option value="own" hidden>Your own</option></select></label>
+<label for="d">Slosh length<output id="d-o" for="d"></output><input type="range" id="d" min="4" max="20" step=".5" value="5"></label>
+<label for="U">Wave speed at the bed<output id="U-o" for="U"></output><input type="range" id="U" min="5" max="70" step="1" value="20"></label>
+<label for="ang">Wave direction<output id="ang-o" for="ang"></output><input type="range" id="ang" min="-90" max="90" step="1" value="10"></label>
+<label for="D">Grain size<output id="D-o" for="D"></output><input type="range" id="D" min=".08" max="1" step=".01" value=".25"></label>
+<label for="silt">Pale silt<output id="silt-o" for="silt"></output><input type="range" id="silt" min="0" max="100" step="1" value="56"></label>
+<label class="chk" for="cross"><input type="checkbox" id="cross">Add a second wave train at right angles</label>
+<label class="chk" for="stand"><input type="checkbox" id="stand">Standing waves, sent straight back by the wooden edge</label>
+</section></div>
+<style>
+.read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 28px;border-block:1px solid var(--line);padding:16px 0;margin:24px 0}
+.read b{display:block;font-size:clamp(24px,4vw,34px);line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.read span{color:var(--soft);font-size:15px}
+.figs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:28px}.figs .all{grid-column:1/-1}
+.figs canvas{width:100%;display:block;border-radius:6px}#cut{height:clamp(200px,24vw,280px)}#ps{aspect-ratio:1}#p1{height:min(400px,80vw)}
+.figs p{color:var(--soft);font-size:15px;margin-top:8px}
+.how{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px;margin-top:36px}
+.eq span{display:inline-block}.how .eq{font-size:17px;margin:10px 0}
+@media(max-width:700px){.figs,.how{grid-template-columns:minmax(0,1fr)}#p1{height:280px}.read{gap:12px}.read span{font-size:14px}}
+</style>
+<div class="read"><div><b id="meas">–</b><span>spacing measured on the bed</span></div><div><b id="pred">–</b><span>spacing expected for these waves</span></div><div><b id="state">–</b><span id="why"></span></div></div>
+<div class="figs"><section class="all"><h2>A cut through the bed</h2><canvas id="cut" role="img" aria-label="Cross-section of the ripples along the wave direction, with silt in the troughs"></canvas><p><span id="cutcap">60 cm along the wave direction.</span> The bar shows how far the water sloshes in one stroke.</p></section>
+<section><h2>2D power spectrum</h2><canvas id="ps" role="img" aria-label="Two-dimensional power spectrum of the bed height, with axes k x and k y in cycles per centimetre"></canvas><p>Each point is one plane wave of the bed. Its direction from the centre is the direction across the stripes, and its distance is one over their spacing. Brighter means stronger, on a log scale. The dashed ring marks the expected spacing.</p></section>
+<section><h2>Averaged over angle, P(k)</h2><canvas id="p1" role="img" aria-label="Angle-averaged power spectrum against spatial frequency"></canvas><p>The mean power on each ring around the centre. The vertical scale is fixed, so in slow motion you can watch the peak rise out of the random bumps.</p></section></div>
+<div class="how"><section><h2>What the model does</h2><p>Eddies shed by each stroke throw sand a fixed distance ℓ, both ways along the wave direction n. Gravity pulls it back down the slopes. Averaged over a wave, the bed height h follows</p><p class="eq"><span>∂<sub>t</sub>h = q ∂<sub>n</sub>[h(x+ℓn) − h(x−ℓn)]</span> <span>+ ∇·[D(1 + 4|∇h|²)∇h]</span></p><p>The first term feeds bumps spaced a little more than ℓ apart. The second erases smaller ones and stops the ripples growing. Random bumps decide only where the stripes fork.</p></section>
+<section><h2>What is real and what is simplified</h2><p>The threshold for moving sand uses Soulsby’s Shields curve and wave friction formula. The expected spacing is the standard 0.65 times the slosh length, and ℓ is set to match it. So the spacing is put in through ℓ, while the stripes, forks and stone hollows emerge or respond by themselves. The water itself is not simulated, growth is sped up until the pattern has formed and then slows down, and silt simply gathers in the low spots once the bed stops reshaping. For standing waves, the slosh is zero at the wooden edge and strongest a quarter of a wavelength away, using the wavelength in 10 cm of water.</p></section></div>
+</main>
+<script>
+// ---------- physics: from sliders to model parameters ----------
+const CELL=0.4; // one grid cell, in cm
+function physics(d,U,D){ // slosh cm, peak speed cm/s, grain mm
+  const a=d/200,u=U/100,g=D/1000,nu=1.3e-6,R=1.65*9.81;
+  const fw=Math.min(0.3,0.237*Math.pow(a/(2.5*g),-0.52));      // rough-bed wave friction (Soulsby)
+  const shields=0.5*fw*u*u/(R*g);
+  const Ds=g*Math.cbrt(R/(nu*nu));
+  const crit=0.3/(1+1.2*Ds)+0.055*(1-Math.exp(-0.02*Ds));      // threshold of motion (Soulsby)
+  const ratio=d*10/D, orb=0.65*d, an=53.5*D;                   // orbital / anorbital spacing, cm
+  const w=Math.min(1,Math.max(0,Math.log(ratio/1754)/Math.log(5587/1754)));
+  const lam=Math.exp((1-w)*Math.log(orb)+w*Math.log(Math.min(orb,an)));
+  const wash=Math.min(1,Math.max(0,(shields-0.5)/0.4));        // ripples wash out towards sheet flow
+  const rate=shields<=crit?0:Math.min(1,0.25+1.6*Math.sqrt(shields-crit));
+  return{shields,crit,lam,wash,rate,T:Math.PI*d/U,state:rate===0?'still':wash>0.75?'flat':'ripples'};
+}
+// surface wavelength (cm) for a wave period, in water 10 cm deep, kept within what a small lake wave can be
+function surfaceWave(T){const w2=(2*Math.PI/T)**2/981,h=10;let k=w2;for(let i=0;i<60;i++)k=.5*(k+w2/Math.tanh(k*h));return Math.min(200,Math.max(40,2*Math.PI/k))}
+// standing wave against the edge at x = wall: slosh is zero at the edge and strongest a quarter wavelength out
+function standing(d,U,D,nx,wall){
+  const k=2*Math.PI/surfaceWave(Math.PI*d/U)*CELL,S={k,wall,sin:new Float32Array(nx),L:new Float32Array(nx),D:new Float32Array(nx),q:new Float32Array(nx),rate:new Float32Array(nx)};
+  for(let x=0;x<nx;x++){const a=Math.sin(k*(x-wall)),f=x<wall?0:Math.abs(a),p=physics(Math.max(.2,d*f),Math.max(.2,U*f),D);
+    S.sin[x]=x<wall?0:a;const lam=Math.max(6,p.lam/CELL),L=lam/1.35,rate=p.rate*Math.min(1,Math.max(0,(p.shields/p.crit-1)*1.5));
+    S.L[x]=L;S.rate[x]=rate;S.D[x]=.06*rate;S.q[x]=(7.6-4*p.wash)*(1+1.6/L)*1.12*S.D[x]/L/4}
+  return S}
+// ---------- the bed: height h on a padded grid, heights in cells ----------
+const P=30;
+class Bed{
+  constructor(nx,ny){
+    this.nx=nx;this.ny=ny;this.W=nx+2*P;this.H=ny+2*P;const n=this.W*this.H;
+    this.h=new Float32Array(n);this.g=new Float32Array(n);this.fx=new Float32Array(n);this.fy=new Float32Array(n);
+    this.stones=[];this.spread=.42;this.bend=.3;this.wall=0;this.n=0;this.flat();
+  }
+  flat(){for(let i=0;i<this.h.length;i++)this.h[i]=(Math.random()-.5)*.12;this.n=0}
+  mirror(){const{h,W,H,nx,ny}=this;
+    for(let j=P;j<P+ny;j++){const r=j*W;for(let k=1;k<=P;k++){h[r+P-k]=h[r+P+k-1];h[r+P+nx-1+k]=h[r+P+nx-k]}}
+    for(let k=1;k<=P;k++){h.copyWithin((P-k)*W,(P+k-1)*W,(P+k)*W);h.copyWithin((P+ny-1+k)*W,(P+ny-k)*W,(P+ny-k+1)*W)}}
+  // m: {lam (cells), wash, rate}, ang: wave direction, cross: second wave train at right angles
+  step(m,ang,cross){
+    const{h,g,fx,fy,W,nx,ny}=this,D=.06*m.rate,L=m.lam/1.35;
+    const Gam=(7.6-4*m.wash)*(1+1.6/L)*1.12*(cross?1.9:1);
+    this.mirror();
+    // waves arrive from a spread of directions, and crossed trains take turns
+    const n=this.n,a0=ang+(n&1?1:-1)*this.spread+.1*Math.sin(n*.011)+(cross&&(n>>1&1)?Math.PI/2:0),K=L*1.06;
+    for(let j=P-1;j<=P+ny;j++){
+      const a=a0+this.bend*Math.sin(j*.021+1.2),lx=K*Math.cos(a),ly=K*Math.sin(a);
+      const ix=Math.floor(lx),iy=Math.floor(ly),tx=lx-ix,ty=ly-iy;
+      const o=iy*W+ix,w00=(1-tx)*(1-ty),w10=tx*(1-ty),w01=(1-tx)*ty,w11=tx*ty;
+      for(let i=j*W+P-1,e=i+nx+2;i<e;i++)
+        g[i]=w00*(h[i+o]-h[i-o])+w10*(h[i+o+1]-h[i-o-1])+w01*(h[i+o+W]-h[i-o-W])+w11*(h[i+o+W+1]-h[i-o-W-1]);
+    }
+    const am=a0,ux=Math.cos(am),uy=Math.sin(am);
+    const q=Gam*D/L/4,qx=q*ux,qy=q*uy;
+    for(let j=P-1;j<P+ny;j++)for(let i=j*W+P-1,e=i+nx+1;i<e;i++){
+      const dx=h[i+1]-h[i],dy=h[i+W]-h[i];let s=dx*dx+dy*dy;if(s>.4)s=.4;
+      const c=D*(1+4*s);
+      fx[i]=c*dx+qx*(g[i]+g[i+1]);fy[i]=c*dy+qy*(g[i]+g[i+W]);
+    }
+    for(let j=P;j<P+ny;j++)for(let i=j*W+P,e=i+nx;i<e;i++)h[i]+=fx[i]-fx[i-1]+fy[i]-fy[i-W];
+    const hs=.085*m.lam;
+    for(const s of this.stones)this.scour(s,hs,m.rate);
+    if(this.wall)this.scourWall(hs,m.rate);
+    if(++this.n%40===0)this.level();
+  }
+  stepStanding(S,hs){
+    const{h,g,fx,fy,W,nx,ny}=this,n=nx+2;this.mirror();
+    const a=(this.n&1?1:-1)*this.spread+.1*Math.sin(this.n*.011),ux=Math.cos(a),uy=Math.sin(a);
+    const c=this.col||(this.col={o:new Int32Array(n),a:new Float32Array(n),b:new Float32Array(n),c:new Float32Array(n),d:new Float32Array(n),D:new Float32Array(n),q:new Float32Array(n)});
+    for(let i=0;i<n;i++){const x=Math.min(nx-1,Math.max(0,i-1)),K=S.L[x]*1.06,lx=K*ux,ly=K*uy,ix=Math.floor(lx),iy=Math.floor(ly),tx=lx-ix,ty=ly-iy;
+      c.o[i]=iy*W+ix;c.a[i]=(1-tx)*(1-ty);c.b[i]=tx*(1-ty);c.c[i]=(1-tx)*ty;c.d[i]=tx*ty;c.D[i]=S.D[x];c.q[i]=S.q[x]}
+    for(let j=P-1;j<=P+ny;j++)for(let i=0,k=j*W+P-1;i<n;i++,k++){const o=c.o[i];
+      g[k]=c.a[i]*(h[k+o]-h[k-o])+c.b[i]*(h[k+o+1]-h[k-o-1])+c.c[i]*(h[k+o+W]-h[k-o-W])+c.d[i]*(h[k+o+W+1]-h[k-o-W-1])}
+    for(let j=P-1;j<P+ny;j++)for(let i=0,k=j*W+P-1;i<n-1;i++,k++){const dx=h[k+1]-h[k],dy=h[k+W]-h[k];let s=dx*dx+dy*dy;if(s>.4)s=.4;
+      const e=c.D[i]*(1+4*s),q=c.q[i];fx[k]=e*dx+q*ux*(g[k]+g[k+1]);fy[k]=e*dy+q*uy*(g[k]+g[k+W])}
+    for(let j=P;j<P+ny;j++)for(let i=j*W+P,e=i+nx;i<e;i++)h[i]+=fx[i]-fx[i-1]+fy[i]-fy[i-W];
+    for(const s of this.stones)this.scour(s,hs,S.rate[Math.min(nx-1,Math.max(0,Math.round(s.x)))]);
+    if(++this.n%40===0)this.level();
+  }
+  scour(s,hs,rate){const{h,W,nx,ny}=this,R=2.3*s.r,R2=3.3*s.r,k=.05*rate;let vol=0;const ring=[];
+    for(let y=Math.max(0,Math.floor(s.y-R2));y<=Math.min(ny-1,s.y+R2);y++)for(let x=Math.max(0,Math.floor(s.x-R2));x<=Math.min(nx-1,s.x+R2);x++){
+      const r=Math.hypot(x-s.x,y-s.y),i=(y+P)*W+x+P;
+      if(r<R){const f=1-(r/R)**2,t=-2.4*hs*f,dh=k*(h[i]-t)*Math.min(1,f*2.5);h[i]-=dh;vol+=dh}else if(r<R2)ring.push(i)}
+    if(ring.length)for(const i of ring)h[i]+=vol/ring.length}
+  scourWall(hs,rate){const{h,W,ny,wall}=this,w=11,k=.05*rate;
+    for(let y=0;y<ny;y++){const r=(y+P)*W+P;for(let x=0;x<wall+w;x++){const f=x<wall?1:1-((x-wall)/w)**2;h[r+x]-=k*(h[r+x]+2.1*hs*f)*Math.min(1,f*2.5)}}}
+  level(){const{h,W,nx,ny}=this;let s=0;const x0=this.wall+14;
+    for(let j=P;j<P+ny;j++)for(let i=j*W+P+x0,e=j*W+P+nx;i<e;i++)s+=h[i];
+    s/=(nx-x0)*ny;for(let i=0;i<h.length;i++)h[i]+=-s+(Math.random()-.5)*.006}
+  at(x,y){const X=Math.min(this.nx-1.001,Math.max(0,x))+P,Y=Math.min(this.ny-1.001,Math.max(0,y))+P,i=X|0,j=Y|0,a=X-i,b=Y-j,k=j*this.W+i,h=this.h;
+    return(1-b)*((1-a)*h[k]+a*h[k+1])+b*((1-a)*h[k+this.W]+a*h[k+this.W+1])}
+  // mean crest spacing (cells) by counting zero crossings along the wave direction
+  spacing(ang,S){const ux=Math.cos(ang),uy=Math.sin(ang);let len=0,c=0,ss=0,n=0;
+    for(let k=-9;k<=9;k++){let pv=0;const cx=this.nx*.54-uy*k*10,cy=this.ny/2+ux*k*10;
+      for(let s=-this.nx;s<this.nx;s++){const x=cx+ux*s,y=cy+uy*s;if(x<this.wall+16||y<2||x>this.nx-3||y>this.ny-3||S&&Math.abs(S.sin[x|0])<.88){pv=0;continue}
+        const v=this.at(x,y);ss+=v*v;n++;len++;if(pv&&v*pv<0)c++;pv=v}}
+    return{lam:c?2*len/c:0,rms:Math.sqrt(ss/n)}}
+}
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const NX=300,NY=innerWidth<700?300:240,WALL=12;
+$('view').style.setProperty('--ar',NX/NY);
+const bed=new Bed(NX,NY);bed.wall=WALL;
+const PHOTO=[{x:78,y:NY*.74,r:4.2,s:1},{x:136,y:NY*.87,r:5.4,s:2}];
+bed.stones=PHOTO.map(s=>({...s}));
+const cloud=new Float32Array(NX*NY).fill(1),tmp=new Float32Array(NX*NY),tex=new Float32Array(NX*NY*2);
+const set={d:5,U:20,ang:10,D:.25,silt:56,cross:false,stand:false};
+let SW=null; // per-column slosh when the waves stand
+const PRE={photo:[5,20,10,.25,56,0],long:[14,36,8,.3,50,0],fine:[4,18,-25,.2,50,0],cross:[7,22,20,.25,45,1],still:[5,8,10,.25,50,0],storm:[6,66,10,.2,50,0],stand:[5,20,0,.25,56,0,1]};
+let phy,m,waves=true,busy=520,murk=true,tool='smooth',ang=0,level=0,hs=1,clock=0;
+const fmt={d:v=>v+' cm',U:v=>v+' cm/s',ang:v=>v+'°',D:v=>v.toFixed(2)+' mm',silt:v=>v+'%'};
+function sync(){
+  for(const k in fmt){set[k]=+$(k).value;$(k+'-o').textContent=fmt[k](set[k])}
+  set.stand=$('stand').checked;set.cross=$('cross').checked&&!set.stand;$('cross').disabled=$('ang').disabled=set.stand;if(set.stand)$('ang-o').textContent='straight at the edge';
+  phy=physics(set.d,set.U,set.D);ang=set.stand?0:set.ang*Math.PI/180;SW=set.stand?standing(set.d,set.U,set.D,NX,WALL):null;
+  m={lam:phy.lam/CELL,wash:phy.wash,rate:phy.rate};words();
+}
+const AUTO=520,formed=()=>AUTO*Math.min(7,Math.max(1,(m.lam/8)**2));
+// busy: steps left at full time-lapse speed; murk: silt is lifted off the whole bed meanwhile
+function stirUp(){busy=formed();murk=true}
+function words(){
+  $('pred').textContent=phy.state==='ripples'?phy.lam.toFixed(1)+' cm':'none';
+  $('state').textContent=!waves?'Calm':phy.state==='still'?'Sand at rest':phy.state==='flat'?'Washed flat':'Rippling';
+  $('why').textContent=!waves?'silt settles into the low spots':phy.state==='still'?'the flow is too weak to lift grains':phy.state==='flat'?'the flow is too strong for ripples':'one wave every '+phy.T.toFixed(1)+' s';
+}
+function setWaves(v){waves=v;$('waves').textContent=v?'Stop the waves':'Start the waves';words()}
+const own=()=>{$('preset').value='own'};
+for(const k of Object.keys(fmt))$(k).addEventListener('input',e=>{sync();if(e.isTrusted)own();if(k!=='silt'){stirUp();setWaves(true)}});
+for(const k of['cross','stand'])$(k).addEventListener('change',e=>{sync();if(e.isTrusted)own();stirUp();setWaves(true);if(k==='stand')unband()});
+$('preset').addEventListener('change',()=>{const p=PRE[$('preset').value];if(!p)return;['d','U','ang','D','silt'].forEach((k,i)=>$(k).value=p[i]);$('cross').checked=!!p[5];$('stand').checked=!!p[6];sync();unband();
+  if(phy.state==='ripples')restart();else{stirUp();setWaves(true)}});
+function restart(){bed.flat();stirUp();setWaves(true);if(speed<1)say('Slow motion. Growing from flat sand takes about '+Math.round(formed()/180/speed)+' seconds.')}
+$('restart').onclick=restart;
+$('waves').onclick=()=>setWaves(!waves);
+const stones=()=>{$('clear').disabled=!bed.stones.length};
+$('clear').onclick=()=>{bed.stones=[];busy=Math.max(busy,400);stones();say('Stones cleared. Press Drop stone to add new ones.')};
+const BANDS='Arrows mark where the water sloshes most, dots where it stays still. Ripples grow in bands around the arrows.';
+const unband=()=>{if(set.stand)say(BANDS);else if($('hint').textContent===BANDS)say(tool==='stone'?'Tap the bed to drop a stone.':HINT[tool])};
+const say=t=>{$('hint').textContent=t};
+const HINT={smooth:'Drag across the bed to flatten the sand.',stone:'Stone dropped. Press again for another, or tap the bed to choose the spot.',stir:'Drag across the bed to stir up the pale silt.'};
+function drop(x,y){if(bed.stones.length>=12)bed.stones.shift();bed.stones.push({x,y,r:3.4+Math.random()*3,s:Math.random()*9});
+  const t=tool;tool='stir';brush(x,y);tool=t;busy=Math.max(busy,260);stones()}
+// a free spot in the middle part of the bed, as far from other stones as a few tries allow
+function dropAnywhere(){let best=[NX/2,NY/2],far=-1;for(let i=0;i<14;i++){const x=WALL+40+Math.random()*(NX-WALL-80),y=30+Math.random()*(NY-60),q=Math.min(999,...bed.stones.map(s=>Math.hypot(s.x-x,s.y-y)));if(q>far){far=q;best=[x,y]}}drop(...best)}
+const tools=[...document.querySelectorAll('[data-tool]')];
+for(const b of tools)b.onclick=()=>{tool=b.dataset.tool;tools.forEach(t=>t.setAttribute('aria-pressed',t===b));if(tool==='stone')dropAnywhere();say(HINT[tool])};
+
+// ---------- touching the bed ----------
+const cv=$('gl');let last=null;
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*NX,(e.clientY-r.top)/r.height*NY]};
+function brush(x,y){const R=tool==='stir'?15:11;
+  for(let j=Math.max(0,Math.ceil(y-R));j<Math.min(NY,y+R);j++)for(let i=Math.max(0,Math.ceil(x-R));i<Math.min(NX,x+R);i++){
+    const r=((i-x)**2+(j-y)**2)/(R*R);if(r>=1)continue;const w=(1-r)**2*(tool==='stir'?.5:.45),k=(j+P)*bed.W+i+P,c=j*NX+i;
+    if(tool==='smooth')bed.h[k]*=1-w;cloud[c]=Math.max(cloud[c],Math.min(1,cloud[c]+w*(tool==='stir'?1:.35)))}}
+function stroke(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));for(let i=1;i<=n;i++)brush(a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n)}
+cv.addEventListener('pointerdown',e=>{const p=pos(e);
+  if(tool==='stone'){if(p[0]>=WALL+4)drop(...p);return}
+  last=p;try{cv.setPointerCapture(e.pointerId)}catch{}stroke(p,p)});
+cv.addEventListener('pointermove',e=>{if(last){const p=pos(e);stroke(last,p);last=p}});
+for(const t of['pointerup','pointercancel'])cv.addEventListener(t,()=>{if(last&&tool==='smooth')busy=Math.max(busy,320);last=null});
+
+// ---------- gentle dip of the whole bed (height units of hs) ----------
+const base=(x,y)=>{const u=x/NX,v=y/NY;return .95*Math.sin(u*3.1+v*2.6-1.1)*Math.cos(v*2.2-u*2.4+.3)+.8*(v-.62)+.35*Math.sin(u*7+v*4)};
+
+// ---------- drawing ----------
+const gl=cv.getContext('webgl2',{antialias:false,preserveDrawingBuffer:false});
+if(!gl)$('fail').hidden=false;
+const VS=`#version 300 es
+in vec2 p;out vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0,1);}`;
+const FS=`#version 300 es
+precision highp float;precision highp sampler2D;
+in vec2 v;out vec4 o;uniform sampler2D T;uniform vec2 N;uniform float t,hs,lev,siltA,wall,act,grain,px;uniform vec2 sl;uniform vec4 S[12];uniform int nS;
+float H(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(H(i),H(i+vec2(1,0)),f.x),mix(H(i+vec2(0,1)),H(i+1.),f.x),f.y);}
+float fb(vec2 p){return n2(p)*.5+n2(p*2.03+7.)*.3+n2(p*4.1+3.)*.2;}
+float base(vec2 c){vec2 q=c/N;return .95*sin(q.x*3.1+q.y*2.6-1.1)*cos(q.y*2.2-q.x*2.4+.3)+.8*(q.y-.62)+.35*sin(q.x*7.+q.y*4.);}
+vec2 bi(vec2 c){vec2 u=c,i=floor(u-.5)+.5,f=u-i;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),s=w1+w2,m=w2/s;
+ vec2 a=(i-1.)/N,b=(i+m)/N,d=(i+2.)/N;
+ return texture(T,vec2(a.x,b.y)).rg*w0.x*s.y+texture(T,vec2(b.x,a.y)).rg*s.x*w0.y+texture(T,b).rg*s.x*s.y+texture(T,vec2(d.x,b.y)).rg*w3.x*s.y+texture(T,vec2(b.x,d.y)).rg*s.x*w3.y+(1.-(w0.x*s.y+s.x*w0.y+s.x*s.y+w3.x*s.y+s.x*w3.y))*texture(T,b).rg;}
+void main(){
+ vec2 c=v*N;
+ vec2 rip=vec2(fb(c*.045+vec2(t*.21,-t*.13)),fb(c*.045+vec2(9.-t*.17,t*.19)))-.5;
+ vec2 q=c+rip*(1.1+1.6*act);
+ vec2 b=bi(q);float e=.7,h=b.x;
+ vec2 g=vec2(bi(q+vec2(e,0)).x-bi(q-vec2(e,0)).x,bi(q+vec2(0,e)).x-bi(q-vec2(0,e)).x)/(2.*e);
+ float bs=base(q),sett=1.-b.y;
+ float big=n2(q*7.)*.5+n2(q*15.)*.5, fine=H(floor(q*mix(9.,3.4,grain)));
+ float lit=clamp(.5+dot(g,vec2(-.62,-.62)),0.,1.15);
+ vec3 sand=mix(vec3(.215,.205,.16),vec3(.475,.445,.35),lit);
+ sand*=.94+.05*clamp(h/hs,-1.5,1.5);
+ sand*=mix(1.,.72+.56*fine,.35+.5*grain);sand*=.93+.14*big;
+ sand=mix(sand,vec3(.33,.36,.30),.16);
+ // silt lies flat, up to a level, and rises as it settles
+ float edge=(fb(q*1.1)-.5)*.42+(H(floor(q*5.))-.5)*.16;
+ float dep=(lev-(1.-sett)*3.2)-(h/hs+bs)+edge;
+ float sa=smoothstep(-.07,.10,dep)*step(.001,siltA)*smoothstep(0.,.25,sett);
+ vec3 silt=mix(vec3(.655,.685,.62),vec3(.715,.74,.68),clamp(dep*.5,0.,1.))*(.97+.05*fb(q*.3));
+ silt*=1.-.10*smoothstep(.3,0.,dep);
+ vec3 col=mix(sand,silt,sa);
+ // leaf litter crumbs
+ float cr=H(floor(q*.8)+3.);if(cr>.9965)col=mix(col,vec3(.13,.11,.08),.8*smoothstep(.55,.25,length(fract(q*.8)-.5)));
+ // stones
+ for(int i=0;i<nS;i++){vec4 s=S[i];vec2 d=q-s.xy;float r=s.z;if(dot(d,d)>r*r*9.)continue;
+  float a=atan(d.y,d.x),R=r*(1.+.13*sin(a*2.+s.w)+.08*sin(a*3.+s.w*2.7)+.03*sin(a*5.+s.w*4.));
+  vec2 ds=d-vec2(.42,.5)*r;col*=1.-.45*smoothstep(1.25,.7,length(ds)/R);
+  float l=length(d)/R;float aa=1.2/r*px;float in_=smoothstep(1.+aa,1.-aa,l);
+  vec3 nn=normalize(vec3(d/R*1.1,.35+sqrt(max(0.,1.-l*l*.95))));float li=clamp(dot(nn,normalize(vec3(-.6,-.65,.75))),0.,1.);
+  vec3 sc=mix(vec3(.40,.35,.27),vec3(.36,.37,.35),fract(s.w*1.7))*(.42+1.05*li)*(.86+.28*fb(d*1.4+s.w*9.));
+  col=mix(col,sc,in_);}
+ // stirred up silt clouds the water
+ float cl=b.y*siltA*(.75+.5*fb(c*.05+sl*.02+t*.03));col=mix(col,vec3(.60,.63,.56),clamp(cl*.42,0.,.8));
+ // sky glints on the surface
+ vec2 w=mat2(.86,.5,-.5,.86)*(c+sl*.35);float sk=fb(vec2(w.x*.028+t*.10,w.y*.085-t*.05)+rip*.9);
+ float side=smoothstep(.35,1.1,v.x*.75+(1.-v.y)*.6);
+ float gg=smoothstep(.60,.76,sk);col=mix(col,vec3(.80,.83,.82),gg*(.10+.42*side));col+=.025*side;
+ // wooden edge
+ if(c.x<wall){float gr=fb(vec2(c.x*1.6,c.y*.055)),kn=fb(vec2(c.x*.7,c.y*.4)+20.);
+  col=mix(vec3(.50,.43,.33),vec3(.70,.62,.50),gr*1.1)*(.82+.32*kn);
+  float f=c.x/wall;col*=.62+.55*sqrt(max(0.,1.-pow(abs(f*2.-.85),2.6)*.75));
+  float j=mod(c.y+22.,117.);col*=1.-.75*smoothstep(.9,.2,abs(j-60.));}
+ else col*=1.-.42*exp(-(c.x-wall)/3.2);
+ o=vec4(col,1);}`;
+let pr,U={},tx;
+if(gl){
+  const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(x));return x};
+  const init=()=>{pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+    for(const n of['N','t','hs','lev','siltA','wall','act','grain','px','sl','S','nS'])U[n]=gl.getUniformLocation(pr,n);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const l=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+    tx=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tx);for(const[k,q]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,q);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RG16F,NX,NY)};
+  init();cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',init);
+}
+const over=$('over'),ox=over.getContext('2d');
+function size(){const r=$('view').getBoundingClientRect(),k=Math.min(devicePixelRatio||1,2,1500/r.width);
+  for(const c of[cv,over]){c.width=Math.round(r.width*k);c.height=Math.round(r.height*k)}}
+const ro=new ResizeObserver(size);ro.observe($('view'));size();
+const specks=Array.from({length:46},(_,i)=>({x:WALL+14+Math.random()*(NX-WALL-28),y:Math.random()*NY,r:.35+Math.random()*.55,leaf:i<5,a:Math.random()*6}));
+let act=0,phase=0;
+// slow motion: growth follows speed exactly, the water slows less so it still reads as sloshing
+let speed=1,owed=0;
+const speeds=[...document.querySelectorAll('[data-speed]')];
+for(const b of speeds)b.onclick=()=>{speed=+b.dataset.speed;speeds.forEach(t=>t.setAttribute('aria-pressed',t===b));
+  say(speed<1&&busy<=0?'Press Flatten and restart to watch the ripples grow slowly from flat sand.':speed<1?'Slow motion. Growing from flat sand takes about '+Math.round(formed()/180/speed)+' seconds.':'Back to normal speed.')};
+const slosh=()=>{const A=set.d/2/CELL*act*Math.sin(phase);return[A*Math.cos(ang),A*Math.sin(ang)]};
+const MAPLE=[0,-1,.17,-.55,.45,-.72,.4,-.3,.95,-.38,.72,-.05,.98,.12,.4,.38,.46,.62,.06,.5,0,1.15,-.06,.5,-.46,.62,-.4,.38,-.98,.12,-.72,-.05,-.95,-.38,-.4,-.3,-.45,-.72,-.17,-.55];
+function draw(){
+  const s=slosh();
+  if(gl&&!gl.isContextLost()){
+    for(let j=0;j<NY;j++){const r=(j+P)*bed.W+P;for(let i=0;i<NX;i++){const k=j*NX+i;tex[2*k]=bed.h[r+i];tex[2*k+1]=cloud[k]}}
+    gl.viewport(0,0,cv.width,cv.height);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,NX,NY,gl.RG,gl.FLOAT,tex);
+    const f=(n,...a)=>gl['uniform'+a.length+'f'](U[n],...a);
+    f('N',NX,NY);f('t',clock);f('hs',hs);f('lev',level);f('siltA',set.silt/100*1.3>1?1:set.silt/100*1.3);f('wall',WALL);f('act',act);f('grain',Math.min(1,set.D));f('px',NX/cv.width);f('sl',...(SW?[0,0]:s));
+    const S=new Float32Array(48);bed.stones.forEach((q,i)=>S.set([q.x,q.y,q.r,q.s],i*4));gl.uniform4fv(U.S,S);gl.uniform1i(U.nS,bed.stones.length);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  const k=over.width/NX;ox.setTransform(k,0,0,k,0,0);ox.clearRect(0,0,NX,NY);
+  for(const p of specks){const w=SW?SW.sin[Math.round(p.x)]:1,x=p.x+s[0]*w,y=p.y+s[1]*w;if(x<WALL+3)continue;
+    if(p.leaf){ox.save();ox.translate(x,y);ox.rotate(p.a+.12*Math.sin(phase+p.a));for(const[dx,c]of[[1.1,'#0003'],[0,'#4d2620']]){ox.fillStyle=c;ox.beginPath();for(let i=0;i<MAPLE.length;i+=2)ox.lineTo(MAPLE[i]*4.6+dx,MAPLE[i+1]*4.6+dx);ox.fill()}
+      ox.strokeStyle='#7a4a3e';ox.lineWidth=.22;ox.beginPath();for(const[a,b]of[[0,-3.6],[3.2,-1.3],[-3.2,-1.3]]){ox.moveTo(0,1.4);ox.lineTo(a,b)}ox.moveTo(0,-1);ox.lineTo(0,4.8);ox.stroke();ox.restore()}
+    else{ox.fillStyle='#1f1b14b0';ox.beginPath();ox.ellipse(x,y,p.r*1.5,p.r*.7,p.a,0,7);ox.fill()}}
+  if(SW){const z=NX/$('view').clientWidth;ox.shadowColor='#000b';ox.shadowBlur=3;ox.strokeStyle=ox.fillStyle='#fff';ox.lineWidth=2*z;ox.lineCap='round';const Y=16*z,B=Math.PI/2/SW.k;
+    for(let n=0;WALL+n*B<NX;n++){const X=WALL+n*B;if(n%2){const l=15*z,a=5*z;ox.beginPath();ox.moveTo(X-l,Y);ox.lineTo(X+l,Y);for(const g of[-1,1]){ox.moveTo(X+g*(l-a),Y-a);ox.lineTo(X+g*l,Y);ox.lineTo(X+g*(l-a),Y+a)}ox.stroke()}else if(n){ox.beginPath();ox.arc(X,Y,3*z,0,7);ox.fill()}}ox.shadowBlur=0}
+  // scale
+  ox.fillStyle='#fff';ox.shadowColor='#000b';ox.shadowBlur=4*k/4;const u=10/CELL,fs=Math.max(8,13*NX/$('view').clientWidth);ox.fillRect(NX-u-8,NY-9,u,1.3);ox.font='500 '+fs+'px "Schibsted Grotesk",sans-serif';ox.textAlign='right';ox.fillText('10 cm',NX-8,NY-12);ox.shadowBlur=0;
+}
+function fit(c,h){const r=c.getBoundingClientRect(),k=Math.min(devicePixelRatio||1,2),w=Math.round(r.width*k),H=Math.round(r.height*k);if(c.width!==w||c.height!==H){c.width=w;c.height=H}const x=c.getContext('2d');x.setTransform(k,0,0,k,0,0);return[x,r.width,r.height]}
+function cut(){
+  const[x,w,h]=fit($('cut')),long=w>560?60:30,cells=long/CELL,k=w/cells,ux=Math.cos(ang),uy=Math.sin(ang),n=Math.ceil(w/2),z=3*k;
+  x.fillStyle='#8f9c90';x.fillRect(0,0,w,h);
+  const mid=h*.66,Z=[],L=[];
+  for(let i=0;i<=n;i++){const s=(i/n-.5)*cells,X=NX*.56+ux*s,Y=NY*.5+uy*s,xi=Math.min(NX-1,Math.max(0,X|0)),yi=Math.min(NY-1,Math.max(0,Y|0)),b=.5*base(X,Y)*hs;
+    Z.push(bed.at(X,Y)+b);L.push((level-3.2*cloud[yi*NX+xi])*hs-.5*base(X,Y)*hs)}
+  const zz=Math.min(z,h*.16/hs),cap=long+' cm along the wave direction, heights stretched '+(zz/k).toFixed(1).replace('.0','')+' times.';if($('cutcap').textContent!==cap)$('cutcap').textContent=cap;
+  const poly=(A,c)=>{x.fillStyle=c;x.beginPath();x.moveTo(0,h);A.forEach((a,i)=>x.lineTo(i/n*w,mid-a*zz));x.lineTo(w,h);x.fill()};
+  if(set.silt)poly(L.map((l,i)=>Math.max(l,Z[i]-.01)),'#cfd5c5');poly(Z,'#4c4838');
+  const d=set.d/CELL*k,cx=w/2,sx=act*Math.sin(phase)*d/2;x.strokeStyle='#20231d';x.lineWidth=2;x.beginPath();x.moveTo(cx-d/2,26);x.lineTo(cx+d/2,26);x.moveTo(cx-d/2,20);x.lineTo(cx-d/2,32);x.moveTo(cx+d/2,20);x.lineTo(cx+d/2,32);x.stroke();
+  x.fillStyle='#8a2f26';x.beginPath();x.arc(cx+sx,26,6,0,7);x.fill();
+  x.fillStyle='#20231d';x.font='500 14px "Schibsted Grotesk",sans-serif';x.fillText((SW?'up to ':'')+set.d+' cm slosh',cx+d/2+12,31);
+  x.fillStyle='#e9ecdf';x.fillText('Sand',12,h-12);
+}
+// ---------- 2D power spectrum ----------
+const M=256,R=64,re=new Float64Array(M*M),im=new Float64Array(M*M),pw=new Float64Array(4*R*R),pc=document.createElement('canvas');pc.width=pc.height=2*R;
+const CO=Float64Array.from({length:M/2},(_,k)=>Math.cos(2*Math.PI*k/M)),SI=Float64Array.from({length:M/2},(_,k)=>-Math.sin(2*Math.PI*k/M)),WIN=Float64Array.from({length:M},(_,k)=>Math.sin(Math.PI*k/M)**2);
+function fft(r,i,o,s){for(let a=1,b=0;a<M;a++){let t=M>>1;for(;b&t;t>>=1)b^=t;b^=t;if(a<b){const p=o+a*s,q=o+b*s;let v=r[p];r[p]=r[q];r[q]=v;v=i[p];i[p]=i[q];i[q]=v}}
+  for(let l=2;l<=M;l<<=1){const h=l>>1,z=M/l;for(let k=0;k<h;k++){const c=CO[k*z],d=SI[k*z];for(let a=k;a<M;a+=l){const p=o+a*s,q=p+h*s,x=r[q]*c-i[q]*d,y=r[q]*d+i[q]*c;r[q]=r[p]-x;i[q]=i[p]-y;r[p]+=x;i[p]+=y}}}}
+// sampled finely enough (0.34 cm) that the harmonics of small ripples do not alias back into view
+const STEP=.85;
+function spec(){
+  const x0=(NX+WALL+14)/2-M*STEP/2,y0=NY/2-M*STEP/2;let sh=0,sw=0;
+  for(let j=0;j<M;j++)for(let i=0;i<M;i++){const w=WIN[i]*WIN[j],v=bed.at(x0+i*STEP,y0+j*STEP);re[j*M+i]=v;im[j*M+i]=0;sh+=v*w;sw+=w}
+  const mean=sh/sw;for(let j=0;j<M;j++)for(let i=0;i<M;i++)re[j*M+i]=(re[j*M+i]-mean)*WIN[i]*WIN[j];
+  for(let j=0;j<M;j++)fft(re,im,j*M,1);for(let i=-R;i<R;i++)fft(re,im,i&M-1,M);
+  // keep the low-k block, centred: row and column R are k = 0
+  let mx=640;for(let j=0;j<2*R;j++)for(let i=0;i<2*R;i++){const k=(j-R&M-1)*M+(i-R&M-1),v=pw[j*2*R+i]=re[k]**2+im[k]**2;if(v>mx)mx=v}
+  const g=pc.getContext('2d'),d=g.createImageData(2*R,2*R),lo=[36,38,29],hi=[226,230,217],ac=[224,138,120];
+  for(let j=0;j<2*R;j++)for(let i=0;i<2*R;i++){const v=Math.max(0,1+Math.log10(pw[j*2*R+i]/mx+1e-9)/3),k=(j*2*R+i)*4;for(let c=0;c<3;c++)d.data[k+c]=v<.7?lo[c]+(ac[c]-lo[c])*v/.7:ac[c]+(hi[c]-ac[c])*(v-.7)/.3;d.data[k+3]=255}
+  g.putImageData(d,0,0);
+  const[x,W]=fit($('ps')),K=.5,box=M*STEP*CELL,half=K*box,m0=46,w=W-m0-12; // show up to K cycles per cm
+  x.fillStyle='#24261d';x.fillRect(0,0,W,W);x.save();x.translate(m0,12);
+  x.imageSmoothingEnabled=true;x.drawImage(pc,64-half+.5,64-half+.5,2*half,2*half,0,0,w,w);
+  x.strokeStyle='#e2e6d944';x.lineWidth=1;x.strokeRect(0,0,w,w);x.beginPath();x.moveTo(w/2,0);x.lineTo(w/2,w);x.moveTo(0,w/2);x.lineTo(w,w/2);x.stroke();
+  x.fillStyle='#e2e6d9';x.font=FONT;
+  for(const v of[-.4,-.2,0,.2,.4]){const p=w/2*(1+v/K),s=String(v).replace('-','−');x.textAlign='center';x.fillText(s,p,w+17);x.textAlign='right';x.fillText(s,-6,w-p+4)}
+  x.textAlign='center';x.fillText('kx (cycles per cm)',w/2,w+34);x.save();x.translate(-34,w/2);x.rotate(-Math.PI/2);x.fillText('ky',0,0);x.restore();
+  if(phy.state==='ripples'){x.strokeStyle='#e2e6d9aa';x.lineWidth=1.5;x.setLineDash([4,5]);x.beginPath();x.arc(w/2,w/2,w/2/K/phy.lam,0,7);x.stroke();x.setLineDash([])}
+  x.restore();radial(box);
+}
+const FONT='500 13px "Schibsted Grotesk",sans-serif';
+// ring average, in cm^4, so that the integral over d2k (cycles per cm) is the height variance
+function radial(box){
+  const KM=.7,nb=Math.floor(KM*box),sum=new Float64Array(nb+1),cnt=new Float64Array(nb+1),norm=(STEP*CELL*CELL)**2/(M*M*9/64);
+  for(let j=0;j<2*R;j++)for(let i=0;i<2*R;i++){const b=Math.round(Math.hypot(i-R,j-R));if(b<=nb){sum[b]+=pw[j*2*R+i];cnt[b]++}}
+  const[x,W,H]=fit($('p1')),l=52,t=30,w=W-l-14,g=H-t-46,X=k=>l+k/KM*w,lo=-6,hi=3,Y=p=>t+g*(1-(Math.min(hi,Math.max(lo,Math.log10(p+1e-12)))-lo)/(hi-lo));
+  x.fillStyle='#24261d';x.fillRect(0,0,W,H);x.font=FONT;x.lineWidth=1;
+  const SUP={'-6':'10⁻⁶','-4':'10⁻⁴','-2':'10⁻²','0':'1','2':'10²'};
+  for(const e of[-6,-4,-2,0,2]){const y=Y(10**e);x.strokeStyle='#e2e6d92e';x.beginPath();x.moveTo(l,y);x.lineTo(l+w,y);x.stroke();x.fillStyle='#e2e6d9';x.textAlign='right';x.fillText(SUP[e],l-7,y+4)}
+  x.textAlign='center';for(const k of[0,.2,.4,.6])x.fillText(k,X(k),t+g+18);
+  x.fillText('k (cycles per cm)',l+w/2,H-9);x.textAlign='left';x.fillText('P(k) in cm⁴',8,18);
+  if(phy.state==='ripples'){const k=1/phy.lam;x.strokeStyle='#e2e6d9aa';x.lineWidth=1.5;x.setLineDash([4,5]);x.beginPath();x.moveTo(X(k),t);x.lineTo(X(k),t+g);x.stroke();x.setLineDash([]);x.fillText('1/λ expected',X(k)+7,t+14)}
+  x.strokeStyle='#e08a78';x.lineWidth=2.5;x.lineJoin='round';x.beginPath();for(let b=1;b<=nb;b++)x.lineTo(X(b/box),Y(sum[b]/cnt[b]*norm));x.stroke();
+}
+// ---------- clock ----------
+let prev=0,fr=0,cost=2;
+function frame(now){
+  const dt=Math.min(.05,(now-prev)/1000||.016);prev=now;const flow=dt*Math.max(.35,Math.sqrt(speed));if(!still){clock+=flow;phase=(phase+flow*2*Math.PI/Math.max(.5,phy.T))%(2*Math.PI)}
+  act+=((waves&&phy.rate>0||waves&&phy.state==='still'?1:0)-act)*Math.min(1,dt*2.5);
+  if(waves&&phy.rate>0){const t0=performance.now(),big=Math.max(1,(m.lam/8)**2),most=Math.min(24,Math.max(1,Math.floor(11/cost)));
+    owed=Math.min(most,owed+dt*speed*(busy>0?180*big:15));const n=Math.floor(owed);owed-=n;
+    for(let i=0;i<n;i++)SW?bed.stepStanding(SW,.085*m.lam):bed.step(m,ang,set.cross);if(n)cost=cost*.9+.1*(performance.now()-t0)/n;
+    if(busy>0&&(busy-=n)<=0)murk=false}
+  const th=.085*m.lam;hs+=(th-hs)*Math.min(1,dt*1.5);
+  level=-2.3+set.silt/100*4.2;
+  // silt cloud: lifted while the bed is reshaping, mostly sinks once ripples have formed, fully in calm water
+  const lift=!waves||phy.rate===0?0:phy.wash>.5||murk&&speed===1?1:murk?.3:.1,up=lift===1,a=Math.min(1,dt*(up?1.6:.62));
+  for(let j=0;j<NY;j++){const r=j*NX;for(let i=0;i<NX;i++){const k=r+i,l=i?k-1:k,q=i<NX-1?k+1:k,t=j?k-NX:k,b=j<NY-1?k+NX:k;tmp[k]=cloud[k]+.2*(cloud[l]+cloud[q]+cloud[t]+cloud[b]-4*cloud[k])}}
+  for(let k=0;k<cloud.length;k++)cloud[k]=tmp[k]+(lift-tmp[k])*a;
+  draw();
+  if(fr%2===0)cut();
+  if(fr%10===0){spec();const s=bed.spacing(ang,SW);$('meas').textContent=set.cross?'crossed':s.rms>.25*hs&&s.lam&&s.lam*CELL<25?(s.lam*CELL).toFixed(1)+' cm':'none yet'}
+  fr++;requestAnimationFrame(frame);
+}
+sync();requestAnimationFrame(frame);
+}
+</script>
+</body></html>
